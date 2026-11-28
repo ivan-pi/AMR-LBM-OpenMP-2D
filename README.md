@@ -269,10 +269,11 @@ Parameters come from the namelist `&parker` in the file `AMR_CASE`:
 
 | variable | default | meaning |
 |---|---|---|
-| `kind` | `'droplet'` | `'droplet'` (Laplace test, or n = 2 oscillation with `eps > 0`; `droplet.dat`), `'spinodal'` (mixture square of L0 × L0; `spinodal.dat`) or `'box'` (the whole domain mixed, e.g. a periodic box; `spinodal.dat`) |
+| `kind` | `'droplet'` | `'droplet'` (Laplace test, or n = 2 oscillation with `eps > 0`; `droplet.dat`), `'rising'` (a droplet at (L0/2, L0/2) rising by buoyancy; `rising.dat`), `'spinodal'` (mixture square of L0 × L0; `spinodal.dat`) or `'box'` (the whole domain mixed, e.g. a periodic box; `spinodal.dat`) |
 | `D_lu`, `kappa`, `nu_lu` | 0.2, 1, 0.02 | diffusivity, surface-tension scaling, viscosity |
 | `A_12`, `A_21` | 2.7627, 2.4474 | Margules parameters |
 | `Radius`, `eps` | 20, 0 | droplet radius and elongation |
+| `Gy_lu`, `drho` | 5e-6, 1 | rising: gravity and the density deficit of species 1. The force is F_y = `Gy_lu` `drho` (c₁ − c₁ of the surrounding phase); both phases keep the same inertia (Boussinesq) |
 | `x_mix`, `noise` | 0.5, 0.05 | spinodal/box: mean mole fraction of species 1 and perturbation (`noise = 0.5`: uniform in [0, 1]) |
 | `n_steps` | 12000 | number of time steps |
 | `refine_tol`, `deref_tol`, `max_island` | model: 0.02, 0.01, 16 | mesh policy overrides (negative: keep the model's value); the refine tolerance must lie below the gradient of ln γ that the initial state shows on the coarsest level, or the mesh never resolves it |

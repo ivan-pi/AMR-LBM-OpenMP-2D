@@ -77,6 +77,27 @@ Both runs to step 40640; changes per step are the largest over all blocks.
 The Rayleigh-Taylor case keeps its default `.false.` (density ratio 3); its
 `refine_light_phase` now applies to `amr_lbm_rt` as well.
 
+## The two-species model (Parker 2009) does not show it
+
+Checked with a rising droplet (`cases/parker2009_rising.nml`: same mesh as
+above, droplet of diameter L0/5, buoyancy force on species 1, 30000 steps,
+rise velocity 0.020).
+
+- With `max_island = 0` two level-4 blocks (2048 fine cells) lie inside the
+  droplet for the whole run. With the default `max_island = 16` the interior
+  is on the finest level.
+- The velocity shows no spots at the corners of the coarse blocks. The
+  largest deviation of Ux from the mean of its four neighbours, over fine
+  cells away from the interface, is 5e-5 inside the droplet in both runs
+  (largest Ux: 0.023).
+- Centroid height and rise velocity of the two runs agree to 0.05 %.
+
+In this model both species have the same molecular mass, so both phases have
+the same density c = c1 + c2 and the velocity is the momentum divided by a
+nearly uniform c. Nothing amplifies the interpolation error. The buoyancy is
+a body force proportional to c1 (Boussinesq); a density ratio in the inertia
+would need species of different mass, which the model does not have.
+
 ## Smaller effects that remain
 
 Found on a smaller case (L0 = 256, levels 2 to 4) whose bubble holds no

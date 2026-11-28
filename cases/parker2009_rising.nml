@@ -1,0 +1,14 @@
+! Rising droplet of the two-species model (Parker & Jovanovic 2009) with the
+! buoyancy force F_y = Gy_lu drho (c_1 - c_1 of the surrounding phase): a
+! droplet of diameter L0/5 at (L0/2, L0/2), as the rising bubble of the
+! other models. Both phases have the same inertia (Boussinesq). The droplet
+! reaches a rise velocity of 0.020 after 30000 steps.
+!   cmake -B build-512 -DAMR_L0=512 -DAMR_BLOCK_SIZE=16 -DAMR_MIN_LEVEL=3 && cmake --build build-512 -j
+!   AMR_CASE=cases/parker2009_rising.nml ./build-512/amr_lbm_parker
+&parker
+  kind    = 'rising'
+  Radius  = 51.2
+  Gy_lu   = 5.e-6
+  drho    = 1
+  n_steps = 30000
+/

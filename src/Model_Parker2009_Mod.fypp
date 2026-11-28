@@ -20,6 +20,16 @@
 !   omega_nu, trace of a2 and a4 omega_E. D = cs^2 (1/omega_D - 1/2),
 !   nu = cs^2 (1/omega_nu - 1/2).
 !
+!   Buoyancy (optional, buoyancy /= 0): a body force along y on the mixture,
+!       F_y = buoyancy (c_1 - c1_ref),
+!   i.e. gravity times the density difference carried by species 1, as in the
+!   Boussinesq approximation. Both species have the same molecular mass here,
+!   so the two phases have the same density c = c_1 + c_2 and the same
+!   inertia; the force is the only place a density difference enters. Both
+!   species get the acceleration a = F/c (no relative drift). The mixture
+!   velocity is u = sum(f e)/c + a/2, and the first central moment of species
+!   i gets c_i a (1 - omega_D/2) in the collision.
+!
 !   Blk_P holds the pressure c cs^2, Blk_Ux/Uy the mixture velocity.
 !   Derivatives are scaled with the block spacing (finest-level units); all
 !   levels use the same time step, so D, nu and kappa are level-independent.
@@ -31,7 +41,7 @@ MODULE Model_Parker2009_Mod
     USE Model_Mod, ONLY: LBM_Model
     IMPLICIT NONE
     PRIVATE
-    PUBLIC :: Parker2009_Model, Diff, kappa_s, nu, omega_E, A12, A21, Ln_Gamma, x_eps
+    PUBLIC :: Parker2009_Model, Diff, kappa_s, nu, omega_E, A12, A21, Ln_Gamma, x_eps, buoyancy, c1_ref
 
     !== parameters (lattice units), set by the case before the initialization
     REAL(wp) :: Diff    = 0.2_wp        ! diffusivity D
@@ -39,6 +49,8 @@ MODULE Model_Parker2009_Mod
     REAL(wp) :: nu      = 0.02_wp       ! kinematic viscosity
     REAL(wp) :: omega_E = 1._wp         ! rate of the trace of the stress and of a4
     REAL(wp) :: A12 = 2.7627_wp, A21 = 2.4474_wp    ! Margules (Parker's periodic.f90)
+    REAL(wp) :: buoyancy = 0._wp        ! F_y = buoyancy (c_1 - c1_ref); 0: no body force
+    REAL(wp) :: c1_ref   = 0._wp        ! c_1 of the surrounding phase (no force there)
 
     !== mole fractions are clamped to [x_eps, 1-x_eps] in ln gamma
     REAL(wp), PARAMETER :: x_eps = 1.e-9_wp
@@ -175,7 +187,7 @@ SUBROUTINE Mixture_Moments( h, g, C1, C2, P, Ux, Uy )
         jy = ( h(i,j,3) - h(i,j,5) ) + ( (h(i,j,6) - h(i,j,8)) + (h(i,j,7) - h(i,j,9)) ) &
            + ( g(i,j,3) - g(i,j,5) ) + ( (g(i,j,6) - g(i,j,8)) + (g(i,j,7) - g(i,j,9)) )
         Ux(i,j) = jx*rc
-        Uy(i,j) = jy*rc
+        Uy(i,j) = ( jy + 0.5_wp*buoyancy*( C1(i,j) - c1_ref ) )*rc
         P (i,j) = c*cs2
     END DO
     END DO
@@ -233,6 +245,10 @@ END SUBROUTINE Moments_and_Collide_Block
 !
 !   The first moments of the two species, summed, are the mixture momentum:
 !   the second form gets the velocity from them at no extra cost.
+!
+!   Buoyancy: the acceleration ay = F_y/c enters the velocity as ay/2 and the
+!   change of the first central moment along y as c_i fa, fa = ay (1 - wD/2);
+!   summed over the species the momentum gains F_y per step.
 #:def COLLIDE_SPECIES(f, c, px, py, cpx, cpy)
         collide_${f}$: BLOCK
             REAL(wp) :: s24, s35, s68, s79, d24, d35, d68, d79
@@ -275,7 +291,7 @@ END SUBROUTINE Moments_and_Collide_Block
             !== changes of the central moments by the relaxation of the central
             !   Hermite moments (a1, a3: wD; deviatoric a2: wV; trace of a2, a4: omega_E)
             d10 = wD*( ${cpx}$ - k10 )
-            d01 = wD*( ${cpy}$ - k01 )
+            d01 = wD*( ${cpy}$ - k01 ) + ${c}$*fa
             d11 = wV*( kappa_s*${cpx}$*${py}$ - k11 )
             qxx = kappa_s*${cpx}$*${px}$
             qyy = kappa_s*${cpy}$*${py}$
@@ -338,12 +354,14 @@ SUBROUTINE ${NAME}$( inv_dx, C1, C2, P, Ux, Uy, h, g )
     REAL(wp), DIMENSION(0:nx+1,0:ny+1) :: rc, dlg     ! 1/(c1+c2), ln gamma_1 - ln gamma_2
     !== per cell
     REAL(wp) :: xa, xb, c1c, c2c, x1, x2, cc, gx, gy, vx, vy, p1x, p1y, p2x, p2y, c1px, c1py, c2px, c2py
+    REAL(wp) :: ay, fa, hwD
 
     wD  = 1._wp / ( Diff/cs2 + 0.5_wp )
     wV  = 1._wp / ( nu/cs2 + 0.5_wp )
     cg1 = -Diff*inv_dx*g1               ! G = -D grad( ln gamma_1 - ln gamma_2 )
     cg2 = -Diff*inv_dx*g2
     dA  = 2._wp*( A21 - A12 )
+    hwD = 1._wp - 0.5_wp*wD
 
     !== 1/(c1+c2) and ln gamma_1 - ln gamma_2 (Margules, as Ln_Gamma) with the ghost layer
     DO j = 0, ny+1
@@ -377,12 +395,17 @@ SUBROUTINE ${NAME}$( inv_dx, C1, C2, P, Ux, Uy, h, g )
         c2px = -c1px
         c2py = -c1py
 
+        !== buoyancy: acceleration of the mixture along y
+        ay = buoyancy*( c1c - c1_ref )*rc(i,j)
+        fa = ay*hwD
+
 #:if MOMENTS
         !== mixture velocity from the first moments of both species; pressure c cs^2
         vx = ( ( h(i,j,2) - h(i,j,4) ) + ( (h(i,j,6) - h(i,j,8)) - (h(i,j,7) - h(i,j,9)) ) &
              + ( g(i,j,2) - g(i,j,4) ) + ( (g(i,j,6) - g(i,j,8)) - (g(i,j,7) - g(i,j,9)) ) )*rc(i,j)
         vy = ( ( h(i,j,3) - h(i,j,5) ) + ( (h(i,j,6) - h(i,j,8)) + (h(i,j,7) - h(i,j,9)) ) &
-             + ( g(i,j,3) - g(i,j,5) ) + ( (g(i,j,6) - g(i,j,8)) + (g(i,j,7) - g(i,j,9)) ) )*rc(i,j)
+             + ( g(i,j,3) - g(i,j,5) ) + ( (g(i,j,6) - g(i,j,8)) + (g(i,j,7) - g(i,j,9)) ) )*rc(i,j) &
+           + 0.5_wp*ay
         Ux(i,j) = vx
         Uy(i,j) = vy
         P (i,j) = ( c1c + c2c )*cs2
@@ -404,19 +427,21 @@ END SUBROUTINE ${NAME}$
 !**********************************************************************
 
 #:endfor
-!== h and g of block n: equilibria of both species for C, C2, Ux, Uy (u' = 0)
+!== h and g of block n: equilibria of both species for C, C2, Ux, Uy (u' = 0);
+!   with buoyancy the populations carry u - a/2
 SUBROUTINE Initialize_Block( n )
     USE Blocks_Mod, ONLY: Blk_h, Blk_g, Blk_C, Blk_C2, Blk_P, Blk_Ux, Blk_Uy
     INTEGER, INTENT(IN) :: n
 
     INTEGER  :: i, j, k
-    REAL(wp) :: eu, uu, G
+    REAL(wp) :: eu, uu, G, vy
 
     DO k = 1, 9
         DO j = 1, ny
         DO i = 1, nx
-            eu = exr(k)*Blk_Ux(i,j,n) + eyr(k)*Blk_Uy(i,j,n)
-            uu = Blk_Ux(i,j,n)**2 + Blk_Uy(i,j,n)**2
+            vy = Blk_Uy(i,j,n) - 0.5_wp*buoyancy*( Blk_C(i,j,n) - c1_ref )/( Blk_C(i,j,n) + Blk_C2(i,j,n) )
+            eu = exr(k)*Blk_Ux(i,j,n) + eyr(k)*vy
+            uu = Blk_Ux(i,j,n)**2 + vy**2
             G  = Wa(k)*( 1._wp + 3._wp*eu + 4.5_wp*eu*eu - 1.5_wp*uu )
             Blk_h(i,j,k,n) = Blk_C (i,j,n)*G
             Blk_g(i,j,k,n) = Blk_C2(i,j,n)*G

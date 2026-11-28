@@ -12,6 +12,14 @@
 !                       n = 2 shape oscillation). Written to droplet.dat:
 !                       t, deformation (Ixx-Iyy)/(Ixx+Iyy), R_eq, p_in, p_out,
 !                       mass of species 1, largest |u|.
+!   kind = 'rising'   : a droplet of radius R at (L0/2, L0/2), as the rising
+!                       bubble of the other models, with the buoyancy force
+!                       F_y = Gy_lu drho (c_1 - c_1 of the surrounding phase):
+!                       gravity Gy_lu, species 1 lighter than species 2 by
+!                       the fraction drho. The phases have the same inertia
+!                       (Boussinesq; Model_Parker2009_Mod). Written to
+!                       rising.dat: t, centroid height y_c and rise velocity
+!                       u_r of the droplet, mass of species 1, largest |u|.
 !   kind = 'box'      : the whole domain filled with the mixture x1 = x_mix +
 !                       noise (noise = 0.5, x_mix = 0.5: uniform in [0, 1]),
 !                       e.g. in a periodic box (AMR_DOMAIN_HEIGHT=1, AMR_PERIODIC_Y=ON).
@@ -43,6 +51,8 @@ MODULE Parker_Cases_Mod
     REAL(wp) :: eps       = 0._wp       ! droplet elongation: semi-axes R(1+eps), R/(1+eps)
     REAL(wp) :: x_mix     = 0.5_wp      ! spinodal: mean mole fraction of species 1
     REAL(wp) :: noise     = 0.05_wp     ! spinodal: amplitude of the perturbation
+    REAL(wp) :: Gy_lu     = 5.e-6_wp    ! rising: gravity
+    REAL(wp) :: drho      = 1._wp       ! rising: density deficit of species 1, (rho_2 - rho_1)/rho_2
     INTEGER  :: n_steps   = 12000       ! number of time steps
     !== mesh policy overrides (negative: keep the model's value)
     INTEGER  :: max_island = -1         ! largest coarse island refined (0: off)
@@ -60,7 +70,7 @@ CONTAINS
 FUNCTION Parker_Case() RESULT( problem )
     TYPE(AMR_Case) :: problem
 
-    problem%name          =  'two-species droplet / spinodal decomposition (namelist &parker)'
+    problem%name          =  'two-species droplet / rising droplet / spinodal decomposition (namelist &parker)'
     problem%Setup         => Setup
     problem%Initial_State => Initial_State
     problem%Diagnostics   => Diagnostics
@@ -74,12 +84,12 @@ END FUNCTION Parker_Case
 SUBROUTINE Setup( t_end_out, time_per_step )
     USE Config_Mod, ONLY: L0, nBaseX, nBaseY
     USE Physics_Mod, ONLY: W, Sigma, taul, tauh, Rhol, Rhoh, M0, wc
-    USE Model_Parker2009_Mod, ONLY: Diff, kappa_s, nu, A12, A21
+    USE Model_Parker2009_Mod, ONLY: Diff, kappa_s, nu, A12, A21, buoyancy, c1_ref
     IMPLICIT NONE
     REAL(wp), INTENT(OUT) :: t_end_out, time_per_step
 
     NAMELIST /parker/ kind, D_lu, kappa, nu_lu, A_12, A_21, c_total, Radius, eps, x_mix, noise, n_steps, &
-                      max_island, refine_tol, deref_tol
+                      max_island, refine_tol, deref_tol, Gy_lu, drho
 
     CHARACTER(len=256) :: file
     INTEGER :: length, stat, un
@@ -93,8 +103,8 @@ SUBROUTINE Setup( t_end_out, time_per_step )
         CLOSE( un )
         PRINT '(/2A)', 'Case file: ', TRIM(file)
     END IF
-    IF( kind /= 'droplet' .AND. kind /= 'spinodal' .AND. kind /= 'box' ) &
-        ERROR STOP 'namelist &parker: kind must be droplet, spinodal or box'
+    IF( kind /= 'droplet' .AND. kind /= 'spinodal' .AND. kind /= 'box' .AND. kind /= 'rising' ) &
+        ERROR STOP 'namelist &parker: kind must be droplet, rising, spinodal or box'
 
     Diff    = D_lu
     kappa_s = kappa
@@ -106,6 +116,11 @@ SUBROUTINE Setup( t_end_out, time_per_step )
 
     X0 = 0.5_wp*nBaseX*L0
     Y0 = 0.5_wp*nBaseY*L0
+    IF( kind == 'rising' ) THEN
+        Y0 = 0.5_wp*L0
+        buoyancy = Gy_lu*drho
+        c1_ref   = c_total*xa
+    END IF
 
     !== the solver's progress table: "Rho" is c_1 (Rhol = 0, Rhoh = 1), "Mass" its integral
     Rhol = 0;  Rhoh = 1
@@ -117,6 +132,7 @@ SUBROUTINE Setup( t_end_out, time_per_step )
     PRINT '(A,2F10.5)',    'Margules A12, A21:       ', A12, A21
     PRINT '(A,2F10.5)',    'coexistence x1 (a, b):   ', xa, xb
     PRINT '(A,ES12.4)',    'kappa D^2:               ', kappa_s*Diff**2
+    IF( kind == 'rising' ) PRINT '(A,2ES12.4,F8.2)', 'Gy, drho, radius:        ', Gy_lu, drho, Radius
 
     t_end_out     = n_steps
     time_per_step = 1
@@ -219,7 +235,7 @@ FUNCTION X1_Initial( x, y ) RESULT( x1 )
 
     REAL(wp) :: a, b, r, s
 
-    IF( kind == 'droplet' ) THEN
+    IF( kind == 'droplet' .OR. kind == 'rising' ) THEN
         a  = Radius*(1._wp + eps)
         b  = Radius/(1._wp + eps)
         r  = SQRT( ((x - X0)/a)**2 + ((y - Y0)/b)**2 )
@@ -273,6 +289,11 @@ SUBROUTINE Diagnostics( Time )
     REAL(dp) :: A, Ixx, Iyy, Pin, Nin, Pout, Nout, Mass, w, x, y, r2, x1, area
     REAL(wp) :: Umax
 
+    IF( kind == 'rising' ) THEN
+        CALL Rise_Diagnostics( Time )
+        RETURN
+    END IF
+
     IF( .NOT. IsOpen ) THEN
         IF( kind == 'droplet' ) THEN
             OPEN( NEWUNIT=u, FILE='droplet.dat', STATUS='REPLACE', ACTION='WRITE' )
@@ -325,6 +346,54 @@ SUBROUTINE Diagnostics( Time )
     FLUSH( u )
 
 END SUBROUTINE Diagnostics
+
+!******************************************************************************
+
+!== rise of the droplet: centroid height and rise velocity, weighted with the
+!   droplet phase indicator (x1 - xa)/(xb - xa) clipped to [0, 1]; cells
+!   below 0.1 are left out (the surrounding phase drifts slightly off xa)
+SUBROUTINE Rise_Diagnostics( Time )
+    USE Config_Mod, ONLY: nx, ny, dx_level
+    USE Blocks_Mod, ONLY: Blk, nLeaf, LeafByLevel, Blk_C, Blk_C2, Blk_Ux, Blk_Uy
+    REAL(wp), INTENT(IN) :: Time
+
+    INTEGER  :: m, n, i, j, dx
+    REAL(dp) :: A, Ay, Av, Mass, w, area
+    REAL(wp) :: Umax
+
+    IF( .NOT. IsOpen ) THEN
+        OPEN( NEWUNIT=u, FILE='rising.dat', STATUS='REPLACE', ACTION='WRITE' )
+        WRITE( u, '(A)' ) '#      t           y_c           u_r          mass_1       max|u|'
+        IsOpen = .True.
+    END IF
+
+    A = 0;  Ay = 0;  Av = 0;  Mass = 0;  Umax = 0
+!$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED( Blk, Blk_C, Blk_C2, Blk_Ux, Blk_Uy, LeafByLevel, nLeaf, xa, xb ) &
+!$OMP   REDUCTION(+:A,Ay,Av,Mass) REDUCTION(max:Umax)
+    DO m = 1, nLeaf
+        n  = LeafByLevel(m)
+        dx = dx_level( Blk(n)%Level )
+        area = REAL(dx,dp)**2
+        DO j = 1, ny
+        DO i = 1, nx
+            w = ( Blk_C(i,j,n) / ( Blk_C(i,j,n) + Blk_C2(i,j,n) ) - xa )/(xb - xa)
+            w = MIN( MAX( w, 0._dp ), 1._dp )
+            IF( w < 0.1_dp ) w = 0
+            w  = w*area
+            A  = A  + w
+            Ay = Ay + w*( Blk(n)%J*dx*ny + dx*(j - 0.5_dp) )
+            Av = Av + w*Blk_Uy(i,j,n)
+            Mass = Mass + Blk_C(i,j,n)*area
+            Umax = MAX( Umax, Blk_Ux(i,j,n)**2 + Blk_Uy(i,j,n)**2 )
+        END DO
+        END DO
+    END DO
+!$OMP END PARALLEL DO
+
+    WRITE( u, '(F10.1,4ES14.6)' ) Time, Ay/A, Av/A, Mass, SQRT(Umax)
+    FLUSH( u )
+
+END SUBROUTINE Rise_Diagnostics
 
 !******************************************************************************
 
