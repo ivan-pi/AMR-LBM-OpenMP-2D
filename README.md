@@ -34,6 +34,7 @@ The dimensionless numbers are read at start-up from the namelist
 | `Pe` / `Mobility` | – / 0.03 | Péclet number √(Gy D) W / M if `Pe > 0`, else the mobility M |
 | `Cn` / `Width` | – / 5 | Cahn number W / L0 if `Cn > 0`, else the interface width W |
 | `t_end` | 8 | end time t* = t √(Gy/D) |
+| `refine_light_phase` | `.true.` | keep the light phase (the bubble) on the finest level; `.false.` refines the interface only, as in the paper |
 
 Without `AMR_CASE` the defaults give the original case (Eo = 40, Re_h = 40,
 Pe ≈ 2.7, Cn ≈ 0.02 with L0 = 256). `cases/paper2016_Eo{5,20,200}.nml` are the
@@ -160,8 +161,8 @@ the AMR run trails the uniform one by up to 0.02 L0, and min level 3 is
 the same as min level 1 to 0.001 L0. The total mass changes by −0.015 % (AMR)
 and 0 (uniform) by t* = 3.2.
 
-`refine_light_phase` (default `.false.`) selects the refinement criterion of
-the PRE 2017 model in `amr_lbm_rt_pre2017`. The rising bubble needs the light
+`refine_light_phase` (default `.false.` for this case) selects the refinement
+criterion of both drivers; the timings below are for `amr_lbm_rt_pre2017`. The rising bubble needs the light
 phase on the finest level (see *Models*), but at At = 0.5 the interface alone
 suffices: the fronts agree with the light-phase criterion to within
 0.004 L0 (bubble) and 0.001 L0 (spike), at about half the run time (196 vs 413 s
@@ -224,9 +225,14 @@ on the same AMR mesh, ghost-cell, streaming and output machinery.
 | g | physical pressure | normalised by the density (sum g = 3p/ρ) |
 | collision of g | reduced MRT: stress moments relax with 1/τ(C), all others with 1 | the same MRT as in the paper, Eqs. (27)–(29) (the reference code uses BGK); viscous force from the stress relaxed with the same rates, Eq. (31) |
 | relaxation time τ(C) | 1/τ interpolated linearly in C (harmonic) | dynamic viscosity interpolated linearly in C, τ = μ/(ρc²ₛ), Eqs. (24)–(25) |
-| refinement criterion (chosen by the model) | `Interface_Error`: maximum gradient of C in a block | `Interface_Light_Phase_Error`: the interface, and additionally the light phase (max(1−C) of a block); `PRE2017_Model(refine_light_phase=.false.)` gives `Interface_Error` |
+| refinement criterion | `Interface_Light_Phase_Error`: the interface (maximum gradient of C in a block), and additionally the light phase (max(1−C) of a block). `refine_light_phase = .false.` in the case file gives `Interface_Error`, the interface alone (the criterion of the paper) | the same |
 
-The PRE 2017 model needs the bubble interior on the finest level: its g
+Both models need the bubble interior on the finest level at the density ratio
+of the rising bubble. With the JCP 2016 model and the interface criterion
+alone, blocks inside the bubble are derefined and the velocity is disturbed at
+their corners, by about 30 % of its local value
+([docs/2026-11-28-jcp2016-light-phase-refinement.md](docs/2026-11-28-jcp2016-light-phase-refinement.md)).
+The PRE 2017 model becomes unstable without it: its g
 carries 3p/ρ, a thousand times the physical pressure in the light phase, and
 on a coarser level (Lax–Wendroff streaming, coarse/fine interpolation) the
 buoyancy-driven pressure gradient inside the bubble becomes unstable after

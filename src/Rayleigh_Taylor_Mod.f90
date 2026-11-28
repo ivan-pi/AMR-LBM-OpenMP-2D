@@ -15,7 +15,7 @@
 !   &rayleigh_taylor in the file named by the environment variable AMR_CASE
 !   (see cases/); without it the defaults below (the paper's At = 0.5 case
 !   at L0 = 256) are used. The namelist also holds refine_light_phase, the
-!   refinement criterion option of the PRE 2017 model, which the drivers
+!   refinement criterion option of the models, which the drivers
 !   read with Light_Phase_Refinement() before they create the model.
 !
 !   The models apply gravity as the buoyancy (rho_h - rho) g relative to the
@@ -45,7 +45,7 @@ MODULE Rayleigh_Taylor_Mod
     REAL(wp) :: Width     = 5           ! interface width W, used if Cn <= 0
     REAL(wp) :: Cn        = 0           ! Cahn number W / L0, if > 0
     REAL(wp) :: t_end     = 2.5_wp      ! end time t* = t / t0 (3.2 in the paper, needs height 4)
-    !== PRE 2017 model only: keep the light phase on the finest level as for the
+    !== keep the light phase on the finest level as for the
     !   rising bubble; not needed at At = 0.5 (same fronts at half the cost),
     !   set it for high density ratios
     LOGICAL  :: refine_light_phase = .FALSE.
@@ -80,7 +80,7 @@ END FUNCTION Rayleigh_Taylor_Case
 
 !******************************************************************************
 
-!== refine_light_phase from the case file, for the PRE 2017 model's criterion
+!== refine_light_phase from the case file, for the models' refinement criterion
 FUNCTION Light_Phase_Refinement() RESULT( light )
     LOGICAL :: light
 

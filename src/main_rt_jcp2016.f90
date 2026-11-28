@@ -5,7 +5,7 @@
 PROGRAM Rayleigh_Taylor_AMR_2D_JCP2016
     USE OMP_LIB, ONLY: OMP_GET_MAX_THREADS, OMP_GET_NUM_PROCS
     USE Solver_Mod, ONLY: Run_AMR_LBM
-    USE Rayleigh_Taylor_Mod, ONLY: Rayleigh_Taylor_Case
+    USE Rayleigh_Taylor_Mod, ONLY: Rayleigh_Taylor_Case, Light_Phase_Refinement
     USE Model_JCP2016_Mod, ONLY: JCP2016_Model
     USE Kinds_Mod, ONLY: i64
     IMPLICIT NONE
@@ -19,7 +19,9 @@ PROGRAM Rayleigh_Taylor_AMR_2D_JCP2016
 
     CALL SYSTEM_CLOCK( t1, Rate )
 
-    CALL Run_AMR_LBM( JCP2016_Model(), Rayleigh_Taylor_Case() )
+    ! the refinement criterion (interface only, or also the light phase)
+    ! is chosen by refine_light_phase in the case file
+    CALL Run_AMR_LBM( JCP2016_Model( Light_Phase_Refinement() ), Rayleigh_Taylor_Case() )
 
     CALL SYSTEM_CLOCK( t2 )
     PRINT '(/A)',' *****************************************'
