@@ -1,7 +1,8 @@
 !================================================
 !   Finite differences of the phase field C on one block (isotropic
 !   stencils, C with ghost layers): chemical potential, gradient, the
-!   largest gradient, and the interface refinement criterion built on it
+!   largest gradient, and the two refinement criteria built on it (the
+!   interface; the interface and the light phase)
 !================================================
 MODULE Phase_Field_Mod
     USE Kinds_Mod, ONLY: wp
@@ -9,7 +10,8 @@ MODULE Phase_Field_Mod
     USE Config_Mod, ONLY: nx, ny, inv_dx_level     ! the fixed block size, 1/dx per level
     IMPLICIT NONE
     PRIVATE
-    PUBLIC :: Chemical_Potential_AMR, Gradient_AMR, Max_Gradient, Interface_Error, grad2_min
+    PUBLIC :: Chemical_Potential_AMR, Gradient_AMR, Max_Gradient, Interface_Error, &
+              Interface_Light_Phase_Error, grad2_min
 
     !== |grad C|**2 at or below which a cell is treated as away from any interface:
     !   the interface normal is zero there (|grad C| <= 1e-16, i.e. round-off)
@@ -109,5 +111,39 @@ FUNCTION Interface_Error( b ) RESULT( err )
     err = Max_Gradient( inv_dx_level(Blk(b)%Level), Blk_C(:,:,b) )
 
 END FUNCTION Interface_Error
+
+!**********************************************************************
+
+!== refinement criterion (Block_Error): the interface (largest |grad C|) and
+!   in addition the light phase (C < 1) of block b, max( |grad C|, max(1-C) ).
+!   Keeps the interior of bubbles on the finest level. Both models need this
+!   at high density ratios: the density of the light phase, rho_l + C (rho_h -
+!   rho_l), changes by a large factor over values of C far below any tolerance
+!   on |grad C|, and coarse blocks there disturb the velocity
+!   (docs/2026-11-28-jcp2016-light-phase-refinement.md).
+FUNCTION Interface_Light_Phase_Error( b ) RESULT( err )
+    USE Blocks_Mod, ONLY: Blk, Blk_C
+    INTEGER, INTENT(IN) :: b
+    REAL(wp) :: err
+
+    INTEGER  :: i, j
+    REAL(wp) :: Cmin, rowmin(nx)
+
+    !== max(1-C) = 1 - min(C) (1-x rounds monotonically), the minimum kept per
+    !   cell of a row and reduced at the end (as in Max_Gradient; MAXVAL
+    !   carries the IEEE NaN handling and does not vectorize)
+    rowmin = Blk_C(1:nx,1, b)
+    DO j = 2, ny
+    DO i = 1, nx
+        rowmin(i) = MIN( rowmin(i), Blk_C(i,j, b) )
+    END DO
+    END DO
+    Cmin = rowmin(1)
+    DO i = 2, nx
+        Cmin = MIN( Cmin, rowmin(i) )
+    END DO
+    err = MAX( Max_Gradient( inv_dx_level(Blk(b)%Level), Blk_C(:,:,b) ), 1._wp - Cmin )
+
+END FUNCTION Interface_Light_Phase_Error
 
 END MODULE Phase_Field_Mod

@@ -19,7 +19,8 @@ MODULE Model_JCP2016_Mod
     USE D2Q9_Mod, ONLY: Wa, ex, ey, exr, eyr, w0, ws, wd
     USE Physics_Mod, ONLY: W, M0, wc, Gy, taul, tauh, Rhol, Rhoh, Beta, kappa
     USE Model_Mod, ONLY: LBM_Model
-    USE Phase_Field_Mod, ONLY: Chemical_Potential_AMR, Gradient_AMR, Interface_Error, grad2_min
+    USE Phase_Field_Mod, ONLY: Chemical_Potential_AMR, Gradient_AMR, Interface_Error, &
+                               Interface_Light_Phase_Error, grad2_min
     IMPLICIT NONE
     PRIVATE
     PUBLIC :: JCP2016_Model
@@ -28,8 +29,22 @@ MODULE Model_JCP2016_Mod
 
 CONTAINS
 
-FUNCTION JCP2016_Model() RESULT( model )
+!== the model. refine_light_phase (default .TRUE.) selects the refinement
+!   criterion: the interface and the light phase (Interface_Light_Phase_Error),
+!   or the interface only (Interface_Error, the criterion of the paper).
+!   With the interface alone the interior of a bubble is derefined, and at
+!   high density ratios (rising bubble, rho_h/rho_l = 1000) the velocity is
+!   disturbed at the corners of the coarse blocks there: u is the momentum
+!   carried by g divided by the density, which is 1000 times smaller in the
+!   light phase (docs/2026-11-28-jcp2016-light-phase-refinement.md).
+FUNCTION JCP2016_Model( refine_light_phase ) RESULT( model )
+    LOGICAL, INTENT(IN), OPTIONAL :: refine_light_phase
     TYPE(LBM_Model) :: model
+
+    LOGICAL :: light
+
+    light = .TRUE.
+    IF( PRESENT(refine_light_phase) ) light = refine_light_phase
 
     model%name       =  'mass-conserving phase-field LBM (Fakhari, Geier & Lee, JCP 2016)'
     model%ghost_C    =  2       ! mixed differences reach two cells
@@ -37,7 +52,12 @@ FUNCTION JCP2016_Model() RESULT( model )
     model%Collide    => Collide_Block
     model%Moments_g  => Moments_g_Block
     model%Moments_and_Collide => Moments_and_Collide_Block
-    model%Refinement_Error    => Interface_Error
+    IF( light ) THEN
+        model%Refinement_Error => Interface_Light_Phase_Error
+    ELSE
+        model%name             =  TRIM(model%name) // ', interface-only refinement'
+        model%Refinement_Error => Interface_Error
+    END IF
 
 END FUNCTION JCP2016_Model
 

@@ -24,14 +24,15 @@
 !   J. Comput. Phys. 315 (2016), Sec. 5.1). The dimensionless numbers are
 !   read from the namelist &rising_bubble in the file named by the
 !   environment variable AMR_CASE (see cases/); without it the defaults
-!   below are used. The rise of the bubble is written to bubble_rise.dat.
+!   below are used. The namelist also holds refine_light_phase, the choice
+!   of the models' refinement criterion (Light_Phase_Refinement). The rise of the bubble is written to bubble_rise.dat.
 !================================================
 MODULE Rising_Bubble_Mod
     USE Kinds_Mod, ONLY: wp, dp
     USE Case_Mod, ONLY: AMR_Case
     IMPLICIT NONE
     PRIVATE
-    PUBLIC :: Rising_Bubble_Case
+    PUBLIC :: Rising_Bubble_Case, Light_Phase_Refinement
 
     !== case parameters (namelist &rising_bubble), defaults: the original case
     REAL(wp) :: Eo        = 40          ! Eotvos number Gy (rho_h-rho_l) D^2 / sigma
@@ -44,6 +45,13 @@ MODULE Rising_Bubble_Mod
     REAL(wp) :: Width     = 5           ! interface width W, used if Cn <= 0
     REAL(wp) :: Cn        = 0           ! Cahn number W / L0, if > 0
     REAL(wp) :: t_end     = 8           ! end time t* = t sqrt(Gy/D)
+    !== keep the light phase (the bubble) on the finest level; .FALSE.: refine
+    !   the interface only, which disturbs the velocity inside the bubble
+    LOGICAL  :: refine_light_phase = .TRUE.
+
+    NAMELIST /rising_bubble/ Eo, Re, rho_ratio, mu_ratio, Gy_lu, Mobility, Pe, Width, Cn, t_end, &
+                             refine_light_phase
+    LOGICAL :: namelist_read = .FALSE.
 
     REAL(wp) :: mu_h                        ! dynamic viscosity of the heavy fluid
     REAL(wp) :: R                           ! bubble radius
@@ -68,6 +76,39 @@ END FUNCTION Rising_Bubble_Case
 
 !******************************************************************************
 
+!== refine_light_phase from the case file, for the models' refinement criterion
+FUNCTION Light_Phase_Refinement() RESULT( light )
+    LOGICAL :: light
+
+    CALL Read_Parameters
+    light = refine_light_phase
+
+END FUNCTION Light_Phase_Refinement
+
+!******************************************************************************
+
+!== the namelist &rising_bubble from the file named by AMR_CASE (once)
+SUBROUTINE Read_Parameters
+    CHARACTER(len=256) :: file
+    INTEGER :: length, stat, unit
+
+    IF( namelist_read ) RETURN
+    namelist_read = .TRUE.
+
+    CALL GET_ENVIRONMENT_VARIABLE( 'AMR_CASE', file, length, stat )
+    IF( stat == 0 .AND. length > 0 ) THEN
+        OPEN( NEWUNIT=unit, FILE=TRIM(file), STATUS='OLD', ACTION='READ', IOSTAT=stat )
+        IF( stat /= 0 ) ERROR STOP 'AMR_CASE: cannot open the case file'
+        READ( unit, NML=rising_bubble, IOSTAT=stat )
+        IF( stat /= 0 ) ERROR STOP 'AMR_CASE: error in namelist &rising_bubble'
+        CLOSE( unit )
+        PRINT '(/2A)', 'Case file: ', TRIM(file)
+    END IF
+
+END SUBROUTINE Read_Parameters
+
+!******************************************************************************
+
 SUBROUTINE Setup( t_end_out, time_per_step )
     USE Config_Mod, ONLY: L0
     USE Physics_Mod, ONLY: W, Sigma, Beta, kappa, taul, tauh, Rhol, Rhoh, Gy, D, M0, wc
@@ -75,10 +116,6 @@ SUBROUTINE Setup( t_end_out, time_per_step )
     REAL(wp), INTENT(OUT) :: t_end_out      ! end time t*
     REAL(wp), INTENT(OUT) :: time_per_step  ! t* of one lattice time step: sqrt(Gy/D)
 
-    NAMELIST /rising_bubble/ Eo, Re, rho_ratio, mu_ratio, Gy_lu, Mobility, Pe, Width, Cn, t_end
-
-    CHARACTER(len=256) :: file
-    INTEGER  :: length, stat, u
     REAL(wp) :: mul
 
     !== bubble of diameter D = L0/5 at (L0/2, L0/2)
@@ -87,15 +124,7 @@ SUBROUTINE Setup( t_end_out, time_per_step )
     X0 = L0/2
     Y0 = L0/2
 
-    CALL GET_ENVIRONMENT_VARIABLE( 'AMR_CASE', file, length, stat )
-    IF( stat == 0 .AND. length > 0 ) THEN
-        OPEN( NEWUNIT=u, FILE=TRIM(file), STATUS='OLD', ACTION='READ', IOSTAT=stat )
-        IF( stat /= 0 ) ERROR STOP 'AMR_CASE: cannot open the case file'
-        READ( u, NML=rising_bubble, IOSTAT=stat )
-        IF( stat /= 0 ) ERROR STOP 'AMR_CASE: error in namelist &rising_bubble'
-        CLOSE( u )
-        PRINT '(/2A)', 'Case file: ', TRIM(file)
-    END IF
+    CALL Read_Parameters
 
     Rhoh = 1
     Rhol = Rhoh / rho_ratio
