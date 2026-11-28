@@ -17,7 +17,7 @@ the light phase on the finest level. The spots are gone, at 3 % more blocks.
 
 ## Observation
 
-![Ux and refinement levels at step 40640, before and after](2026-11-28-jcp2016-light-phase-refinement.png)
+![Ux and refinement levels at step 40640, before and after](2026-11-28-jcp2016-light-phase-refinement.svg)
 
 Left: interface criterion only. Right: light phase kept on the finest level.
 Top: Ux, colour range -0.0101 to 0.0101. Bottom: refinement level (dark: 5,
