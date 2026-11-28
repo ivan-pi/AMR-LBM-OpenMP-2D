@@ -129,9 +129,12 @@ FUNCTION Interface_Light_Phase_Error( b ) RESULT( err )
     INTEGER  :: i, j
     REAL(wp) :: Cmin, rowmin(nx)
 
-    !== max(1-C) = 1 - min(C) (1-x rounds monotonically), the minimum kept per
-    !   cell of a row and reduced at the end (as in Max_Gradient; MAXVAL
-    !   carries the IEEE NaN handling and does not vectorize)
+    !== max(1-C) = 1 - min(C) (1-x rounds monotonically). The minimum is kept
+    !   per cell of a row (one SIMD lane each) and reduced at the end, as in
+    !   Max_Gradient. Measured on 8x8 and 16x16 blocks against one running
+    !   minimum over all cells: 1.4 to 8 times faster with ifx and flang,
+    !   equal with gfortran 14, 25 % slower with gfortran 15. Against MINVAL
+    !   of the block section: 1.7 to 14 times faster with all four.
     rowmin = Blk_C(1:nx,1, b)
     DO j = 2, ny
     DO i = 1, nx
